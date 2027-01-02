@@ -79,7 +79,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     const stamp = { reason: edit.reason, by: req.freshUser.username, byName: req.freshUser.name, at: payroll.nowVN() };
     await withLockedRecordForCollection('payrollPeriods', Number(req.params.id), (p) => {
       if (p.status !== 'DRAFT') throw new HttpError(409, 'Chỉ sửa công được khi kỳ lương còn Nháp');
-      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' || edit.credit === (edit.std || byCode.get(code).std) ? { full: true } : { credit: edit.credit }), ...(edit.std ? { std: edit.std } : {}), ...stamp }; }
+      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' || edit.credit === (edit.std || byCode.get(code).std) ? { full: true } : { credit: edit.credit }), ...(edit.std ? { std: edit.std } : { base: byCode.get(code).std }), ...stamp }; }
       payroll.pushHistory(p, 'WORK_EDITED', req.freshUser.username, req.freshUser.name, `${{ FULL: 'Tính đủ công', SET: `Nhập ${num(edit.credit)}${edit.std ? `/${num(edit.std)}` : ''} công`, CLEAR: 'Bỏ số công nhập tay, lấy lại theo bảng công' }[edit.mode]} cho ${edit.codes.length} người: ${describe(edit.codes)}${edit.reason ? `. Lý do: ${edit.reason}` : ''}`);
       return { ...p, workEdits: all };
     });

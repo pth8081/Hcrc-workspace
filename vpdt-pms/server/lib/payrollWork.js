@@ -19,12 +19,18 @@ function placesOf(e, rows, { days, hoConfig, rateConfig, depts }) {
   const out = new Map(), known = (d) => d && (!depts?.length || depts.includes(d)), add = (workModel, dept) => { const std = standardOf({ workModel, dept }, days, hoConfig, rateConfig); if (std > 0 && !out.has(std)) out.set(std, { std, label: workModel === 'OFFICE_HOURS' ? `Văn phòng${dept && dept !== e.dept ? `, ${dept}` : ''}` : 'Siêu thị' }); };
   add(e.workModel, e.dept);
   for (const r of rows) { for (const m of r.recModels || []) if (m !== e.workModel) add(m, e.dept); if (known(r.recDept) && r.recDept !== e.dept) add('OFFICE_HOURS', r.recDept); }
-  for (const h of e.positionHistory || []) if (String(h?.effectiveDate || '') > days[0] && ['HO', 'STORE'].includes(h.oldPosType)) add(h.oldPosType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS', known(h.oldDept) ? h.oldDept : e.dept);
+  for (const h of Array.isArray(e.positionHistory) ? e.positionHistory : []) {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(String(h?.effectiveDate || '')) || h.effectiveDate <= days[0]) continue;
+    if (['HO', 'STORE'].includes(h.oldPosType)) add(h.oldPosType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS', known(h.oldDept) ? h.oldDept : e.dept);
+    else if (h.oldDept && known(h.oldDept)) add(e.workModel, h.oldDept); // không ghi khối cũ: coi như cùng khối
+  }
   return [...out.values()];
 }
-// rows: mọi dòng bảng công của một người trong tháng (buildBoard everyDay). edit: số công Nhân Sự nhập tay { credit | full, std?, reason, byName, at }.
+// rows: mọi dòng bảng công của một người trong tháng (buildBoard everyDay). edit: số công Nhân Sự nhập tay { credit | full, std?: công chuẩn được chọn khi có chuyển khối, base: công chuẩn lúc nhập, reason, byName, at }.
 function summarize(e, rows, { days, hoConfig, rateConfig, publicHolidays, depts = [], edit = null }) {
-  const places = placesOf(e, rows, { days, hoConfig, rateConfig, depts }), moved = places.length > 1, std = edit?.std || standardOf(e, days, hoConfig, rateConfig), t = { worked: 0, leave: 0, holiday: 0, unpaid: 0, bhxh: 0 }, absent = [], pending = [], noData = [], missing = [];
+  const places = placesOf(e, rows, { days, hoConfig, rateConfig, depts }), moved = places.length > 1, own = standardOf(e, days, hoConfig, rateConfig),
+    // Công nhập tay theo một công chuẩn không còn đúng (chuyển khối, đổi cấu hình sau khi nhập): phải nhập lại, không áp số cũ vào công chuẩn mới.
+    stale = !!edit && (moved ? !places.some(p => p.std === edit.std) : (edit.std || edit.base || own) !== own), std = (!stale && edit?.std) || own, t = { worked: 0, leave: 0, holiday: 0, unpaid: 0, bhxh: 0 }, absent = [], pending = [], noData = [], missing = [];
   // Ngày nằm ngoài thời gian làm việc: trước ngày vào, sau ngày nghỉ, trong đợt nghỉ dài ngày ghi trên hồ sơ.
   const isAway = (d) => !inSpan(e, d) || !!(e.onLeave?.from && d >= e.onLeave.from && !(e.onLeave.to && d > e.onLeave.to)); let known = 0; // known: công không lương, BHXH của các ngày trong thời gian làm việc
   for (const r of rows) {
@@ -45,7 +51,8 @@ function summarize(e, rows, { days, hoConfig, rateConfig, publicHolidays, depts 
   const away = days.filter(isAway), outside = e.workModel === 'OFFICE_HOURS' ? standardOf(e, away, hoConfig, rateConfig) : Math.ceil(std * away.length / days.length);
   // Thiếu công ngoài các lý do đã biết: Nhân Sự phải xem lại (VD siêu thị chưa xếp ca, quên chấm).
   const unclear = edit || (e.onLeave && !e.onLeave.from) ? 0 : round(Math.max(0, short - known - outside));
-  return { code: e.code, name: e.name, dept: e.dept, block: e.workModel === 'OFFICE_HOURS' ? 'HO' : 'STORE', std, auto, credit, short, over: edit ? 0 : round(Math.max(0, auto - std)), ...t, joined, lastDay, onLeave: !!e.onLeave, unclear, moved, places: moved ? places : [], absent, pending, noData, missing, edit, stuck: !edit && (moved || absent.length + pending.length + noData.length > 0) };
+  const noWork = !edit && unclear > 0 && credit === 0; // cả tháng không có công nào mà không rõ lý do
+  return { code: e.code, name: e.name, dept: e.dept, block: e.workModel === 'OFFICE_HOURS' ? 'HO' : 'STORE', std, auto, credit, short, over: edit ? 0 : round(Math.max(0, auto - std)), ...t, joined, lastDay, onLeave: !!e.onLeave, unclear, moved, places: moved ? places : [], absent, pending, noData, missing, edit, stale, noWork, stuck: stale || noWork || (!edit && (moved || absent.length + pending.length + noData.length > 0)) };
 }
 // Phần ghi lên phiếu lương.
 const forSlip = (r) => ({ std: r.std, credit: r.credit, short: r.short, worked: r.worked, leave: r.leave, holiday: r.holiday, unpaid: r.edit ? 0 : r.unpaid, bhxh: r.edit ? 0 : r.bhxh, ...(r.joined ? { joined: r.joined } : {}), ...(r.lastDay ? { lastDay: r.lastDay } : {}), ...(r.edit ? { edited: r.edit.reason } : {}) });
@@ -61,7 +68,7 @@ function assertReady(period, rows, today) {
   const end = `${period.periodYear}-${String(period.periodMonth).padStart(2, '0')}-${String(new Date(period.periodYear, period.periodMonth, 0).getDate()).padStart(2, '0')}`;
   if (today < end) throw new HttpError(409, `Tháng ${period.periodMonth}/${period.periodYear} chưa kết thúc, từ ngày ${end.split('-').reverse().join('/')} mới xác nhận công được`);
   const list = rows.filter(r => r.stuck);
-  if (list.length) throw new HttpError(409, `Còn ${list.length} người có việc chưa xử lý (${list.slice(0, 5).map(r => r.code).join(', ')}${list.length > 5 ? '...' : ''}): ngày vắng, đơn hoặc giải trình chờ duyệt, ngày chưa có dữ liệu chấm công, hoặc có chuyển khối, phòng ban`);
+  if (list.length) throw new HttpError(409, `Còn ${list.length} người có việc chưa xử lý (${list.slice(0, 5).map(r => r.code).join(', ')}${list.length > 5 ? '...' : ''}): ngày vắng, đơn hoặc giải trình chờ duyệt, ngày chưa có dữ liệu chấm công, cả tháng không có công nào, hoặc có chuyển khối, phòng ban`);
   if (!rows.length) throw new HttpError(409, 'Không có nhân viên nào thuộc kỳ lương này');
 }
 function cleanEdit(body) {
