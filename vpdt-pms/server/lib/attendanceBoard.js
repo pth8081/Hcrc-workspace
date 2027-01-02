@@ -90,7 +90,7 @@ function creditOf({ skipHoliday, emp, workDate, rec, shift, leaves, row, hoConfi
   const paidPart = cut(sum(hourly.filter(PAID))), lessUnpaid = cut(full - sum(hourly.filter(l => !PAID(l))));
   if (attendance.isHolidayDate(workDate, publicHolidays) && (ho || row.status === 'NONE' || row.recordType === 'OVERTIME' || (row.status === 'OK' && !shift && !row.in && !row.out))) {
     const off = emp.onLeave; if (skipHoliday || (off?.from && workDate >= off.from && !(off.to && workDate > off.to)) || (emp.startDate && workDate < emp.startDate) || (emp.spans && !emp.spans.some(([a, b]) => workDate >= a && workDate <= b))) return 0;
-    return ho && attendance.isWeekendDate(workDate) ? attendance.saturdayCredit(emp.dept, workDate, hoConfig) ?? 0 : 1;
+    return ho && attendance.isWeekendDate(workDate) ? rec?.dayCredit ?? attendance.saturdayCredit(emp.dept, workDate, hoConfig) ?? 0 : 1;
   }
   if (row.status === 'NONE') return paidPart;
   if (row.status === 'TRIP') return row.recordType === 'OVERTIME' ? 0 : lessUnpaid;
