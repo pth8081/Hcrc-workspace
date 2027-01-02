@@ -30,7 +30,7 @@ function placesOf(e, rows, { days, hoConfig, rateConfig, depts }) {
 function summarize(e, rows, { days, hoConfig, rateConfig, publicHolidays, depts = [], edit = null }) {
   const places = placesOf(e, rows, { days, hoConfig, rateConfig, depts }), moved = places.length > 1, own = standardOf(e, days, hoConfig, rateConfig),
     // Công nhập tay theo một công chuẩn không còn đúng (chuyển khối, đổi cấu hình sau khi nhập): phải nhập lại, không áp số cũ vào công chuẩn mới.
-    stale = !!edit && (moved ? !places.some(p => p.std === edit.std) : (edit.std || edit.base || own) !== own), std = (!stale && edit?.std) || own, t = { worked: 0, leave: 0, holiday: 0, unpaid: 0, bhxh: 0 }, absent = [], pending = [], noData = [], missing = [];
+    stale = !!edit && (moved ? !places.some(p => p.std === edit.std) : !edit.full && (edit.std || edit.base || own) !== own), std = (moved && !stale && edit?.std) || own, t = { worked: 0, leave: 0, holiday: 0, unpaid: 0, bhxh: 0 }, absent = [], pending = [], noData = [], missing = [];
   // Ngày nằm ngoài thời gian làm việc: trước ngày vào, sau ngày nghỉ, trong đợt nghỉ dài ngày ghi trên hồ sơ.
   const isAway = (d) => !inSpan(e, d) || !!(e.onLeave?.from && d >= e.onLeave.from && !(e.onLeave.to && d > e.onLeave.to)); let known = 0; // known: công không lương, BHXH của các ngày trong thời gian làm việc
   for (const r of rows) {
@@ -51,7 +51,7 @@ function summarize(e, rows, { days, hoConfig, rateConfig, publicHolidays, depts 
   const away = days.filter(isAway), outside = e.workModel === 'OFFICE_HOURS' ? standardOf(e, away, hoConfig, rateConfig) : Math.ceil(std * away.length / days.length);
   // Thiếu công ngoài các lý do đã biết: Nhân Sự phải xem lại (VD siêu thị chưa xếp ca, quên chấm).
   const unclear = edit || (e.onLeave && !e.onLeave.from) ? 0 : round(Math.max(0, short - known - outside));
-  const noWork = !edit && unclear > 0 && credit === 0; // cả tháng không có công nào mà không rõ lý do
+  const noWork = !edit && t.worked + t.leave === 0 && unclear > known; // cả tháng không đi làm (công ngày lễ không kể) mà phần lớn không có đơn
   return { code: e.code, name: e.name, dept: e.dept, block: e.workModel === 'OFFICE_HOURS' ? 'HO' : 'STORE', std, auto, credit, short, over: edit ? 0 : round(Math.max(0, auto - std)), ...t, joined, lastDay, onLeave: !!e.onLeave, unclear, moved, places: moved ? places : [], absent, pending, noData, missing, edit, stale, noWork, stuck: stale || noWork || (!edit && (moved || absent.length + pending.length + noData.length > 0)) };
 }
 // Phần ghi lên phiếu lương.
