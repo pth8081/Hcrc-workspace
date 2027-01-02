@@ -15,6 +15,10 @@ const rowOf = (m, name) => m.world.grid[m.world.byCode.get(code(name))].slice(m.
 const roster = (c, day) => col.shiftRoster.find(r => r.employeeCode === c && r.workDate === day && r.status !== 'CANCELLED');
 (async () => {
   port = await w.startRoster();
+  await test('Công mục tiêu theo cùng công chuẩn với bảng lương: tháng 31 ngày là 27, xếp được đủ', async () => {
+    reset(); const d = (await call(QL, '/auto?from=2027-01-01&to=2027-01-31')).body; assert.strictEqual(d.standardDays, 27); const t = C.defaultTarget(d.days, d.standardDays); assert.strictEqual(t, 27); const m = make(d, { rules: C.cleanRules({ target: t }) }); assert.strictEqual(rowOf(m, 'Nguyễn Văn An').filter(Boolean).length, 27);
+    assert.strictEqual((await call(QL, '/auto?from=2027-02-01&to=2027-02-28')).body.standardDays, 24);
+  });
   await test('Ca áp dụng: siêu thị có ca riêng thì chỉ dùng ca riêng, ca chung tự loại trừ; ca riêng ngừng dùng thì quay về ca chung', () => {
     const T = [{ id: 1, shiftCode: 'S' }, { id: 2, shiftCode: 'C' }, { id: 3, shiftCode: 'R', stores: [A] }], ids = (s, l = T) => C.templatesForStore(l, s).map(t => t.id);
     assert.deepStrictEqual([ids(A), ids(B)], [[3], [1, 2]]); assert.deepStrictEqual(ids(A, T.map(t => (t.id === 3 ? { ...t, isActive: false } : t))), [1, 2]);

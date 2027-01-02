@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const core = require('../public/js/module-conghop-xepca-core.js');
 const attendance = require('../lib/attendance');
+const { storeStandard } = require('../lib/payrollWork');
 const leaveTypes = require('../lib/leaveTypes');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection } = require('../lib/recordStore');
@@ -41,7 +42,7 @@ module.exports = (router, { resolveStore, loadStoreEmployees, applyCells }) => {
     const pickT = (t) => ({ id: t.id, shiftCode: t.shiftCode, shiftName: t.shiftName, startTime: t.startTime, endTime: t.endTime, startTime2: t.startTime2 || null, endTime2: t.endTime2 || null });
     return {
       store, days, pre, post, employees, cells, leaves: leaveCells, partial, usable: usable.map(t => t.id), templates: [...usable, ...(templates || []).filter(t => used.has(t.id) && !ids.has(t.id))].map(pickT),
-      holidays: all.filter(d => attendance.isHolidayDate(d, publicHolidays)), today: attendance.localDateStr(new Date()), standardDays: Number(rate?.standardWorkDaysStore) || 26,
+      holidays: all.filter(d => attendance.isHolidayDate(d, publicHolidays)), today: attendance.localDateStr(new Date()), standardDays: storeStandard(new Date(Number(days[0].slice(0, 4)), Number(days[0].slice(5, 7)), 0).getDate(), rate), // cùng công chuẩn với bảng lương: xếp đủ lịch thì đủ công
       lockedMonths: [...new Set(days.map(d => d.slice(0, 7)))].filter(m => findLockedPayrollPeriodForDate(payrollPeriods, `${m}-01`))
     };
   }
