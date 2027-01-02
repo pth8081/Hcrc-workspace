@@ -128,6 +128,7 @@ const RosterCore = (() => {
       w.grid[p][d] = v && w.usable.includes(v) && !off.has(new Date(`${w.all[d]}T00:00:00`).getDay()) ? v : 0;
     }
   }
+  const HARD = 3000; // vi phạm làm chặn lưu (làm quá số ngày liền, nghỉ chưa đủ giờ), luôn nặng hơn thiếu người một ca
   // Tôi luyện mô phỏng: giữ nguyên số ca của từng người, đổi ngày làm với ngày nghỉ, đổi ca cả đoạn, đổi chéo ca giữa hai người cùng ngày.
   function* solvePosition(w, pos, group, rules, keep, seed) {
     const S = w.usable, K = S.length, slot = new Map(S.map((v, i) => [v, i])), D = [];
@@ -150,9 +151,9 @@ const RosterCore = (() => {
       const r = G[i]; let c = 0, run = 0;
       for (let d = 0; d < r.length; d++) {
         const x = r[d]; if (!x) { run = 0; continue; }
-        run++; if (rules.on.maxRun && run > rules.maxRun) c += 300;
+        run++; if (rules.on.maxRun && run > rules.maxRun) c += HARD;
         const y = d ? r[d - 1] : 0;
-        if (y) { if (restBad(w, y, x, rules)) c += 300; if (rules.stable && y !== x) c += 1; } else if (!r[d + 1]) c += 2;
+        if (y) { if (restBad(w, y, x, rules)) c += HARD; if (rules.stable && y !== x) c += 1; } else if (!r[d + 1]) c += 2;
       }
       return c;
     };
@@ -196,7 +197,53 @@ const RosterCore = (() => {
       if (dl <= 0 || rnd() < Math.exp(-dl / t)) { who.forEach((q, n) => { P[q] = np[n]; }); ds.forEach((k, n) => { Q[k] = nq[n]; }); F = nf; }
       else for (let n = ch.length - 1; n >= 0; n--) put(ch[n][0], ch[n][1], old[n]);
     }
+    // Chốt lại từng người (v34.03): đổi chỗ từng ngày không dời được cả chuỗi ngày nghỉ, nhất là khi chỉ có 4 ngày nghỉ trong 31 ngày. Quy hoạch động tìm lịch tốt nhất của một người
+    // khi lịch người khác giữ nguyên, đúng số ca đang có. Chỉ nhận khi tổng điểm giảm.
+    for (let pass = 0; pass < 6; pass++) {
+      let moved = false;
+      for (let i = 0; i < group.length; i++) {
+        yield 1;
+        const row = bestRow(i); if (!row) continue;
+        const ch = []; D.forEach((d, k) => { if (free[i][k] && row[d] !== G[i][d]) ch.push([k, row[d], G[i][d]]); });
+        if (!ch.length) continue;
+        ch.forEach(([k, x]) => put(i, k, x));
+        const np = cPerson(i), nq = ch.map(([k]) => cDay(k)), nf = fair(); let dl = np - P[i] + nf - F; ch.forEach(([k], n) => { dl += nq[n] - Q[k]; });
+        if (dl < -1e-6) { P[i] = np; ch.forEach(([k], n) => { Q[k] = nq[n]; }); F = nf; moved = true; } else ch.forEach(([k, , o]) => put(i, k, o));
+      }
+      if (!moved) break;
+    }
     return P.reduce((a, b) => a + b, 0) + Q.reduce((a, b) => a + b, 0) + F;
+    function bestRow(i) {
+      const r = G[i], N = r.length, max = rules.on.maxRun ? rules.maxRun : 0, R = max + 2, at = new Map(D.map((d, k) => [d, k])), cells = [], vals = [0, ...new Set([...S, ...r.filter(Boolean)])], V = vals.length, pos = new Map(vals.map((v, n) => [v, n]));
+      let rest = 0; D.forEach((d, k) => { if (free[i][k] && !r[d]) rest++; });
+      const mean = sum.map(x => x / group.length), lean = (j) => (rules.fair ? 2.4 * (tally[i][j] - mean[j]) : 0);
+      for (let d = 0; d < N; d++) {
+        const k = at.get(d); if (k === undefined || !free[i][k]) { cells.push([[pos.get(r[d]), 0, 0]]); continue; }
+        // Điểm của ngày k nếu người này nghỉ hoặc làm ca j, so với lúc không tính họ.
+        const own = r[d] ? slot.get(r[d]) : -1, opts = [[0, 0, 1]];
+        for (let j = 0; j < K; j++) { const n = have[k][j] - (own === j ? 1 : 0), q = need[k][j], f = (x) => (x < q ? 100 * (q - x) : 3 * (x - q) * (x - q)); opts.push([pos.get(S[j]), f(n + 1) - f(n) + lean(j) + (w.big[d] ? lean(K) : 0), 0]); }
+        cells.push(opts);
+      }
+      // Trạng thái: ca hôm nay, số ngày làm liền (quá mức thì gộp), số ngày nghỉ đã xếp vào ô tự do (ít hơn số ca nên bảng nhỏ).
+      const size = V * R * (rest + 1), key = (v, run, n) => (v * R + run) * (rest + 1) + n, back = []; let cur = new Float64Array(size).fill(Infinity); cur[key(0, 0, 0)] = 0;
+      for (let d = 0; d < N; d++) {
+        const next = new Float64Array(size).fill(Infinity), from = new Int32Array(size).fill(-1);
+        for (let v = 0; v < V; v++) for (let run = 0; run < R; run++) for (let n = 0; n <= rest; n++) {
+          const a = key(v, run, n), c = cur[a]; if (c === Infinity) continue;
+          for (const [x, cost, one] of cells[d]) {
+            if (n + one > rest) continue;
+            let t = c + cost, nr = 0;
+            if (x) { nr = Math.min(run + 1, R - 1); if (max && nr > max) t += HARD; if (v) { if (restBad(w, vals[v], vals[x], rules)) t += HARD; if (rules.stable && v !== x) t += 1; } }
+            const b = key(x, nr, n + one); if (t < next[b]) { next[b] = t; from[b] = a; }
+          }
+        }
+        back.push(from); cur = next;
+      }
+      let end = -1; for (let v = 0; v < V; v++) for (let run = 0; run < R; run++) { const a = key(v, run, rest); if (cur[a] < Infinity && (end < 0 || cur[a] < cur[end])) end = a; }
+      if (end < 0) return null;
+      const out = Array(N); for (let d = N - 1; d >= 0; d--) { out[d] = vals[Math.floor(end / (rest + 1) / R)]; end = back[d][end]; }
+      return out;
+    }
   }
   function averageDuty(w, pos, group, rules, duty) {
     let total = 0; for (let d = w.from; d < w.to; d++) for (const v of w.usable) total += needOf(w, pos, v, d);
@@ -288,6 +335,11 @@ const RosterCore = (() => {
     });
     const stats = { people: 0, ok: 0, spread: 0, short: 0, run: 0 };
     w.people.forEach((e, p) => { let run = 0; w.grid[p].forEach((x, d) => { run = x ? run + 1 : 0; if (d >= w.from && d < w.to) stats.run = Math.max(stats.run, run); }); });
+    // Ca cố định: nghỉ một thứ trong tuần có thể không đủ công chuẩn (tháng có 5 Chủ Nhật), lương sẽ trừ phần thiếu.
+    for (const pos of positions) if (pos.mode === 'FIXED' && rules.on.target) for (const p of groups.get(pos.title)) {
+      const lack = dutyOf(w, p, rules).need - workedIn(w, p);
+      if (lack > 0) issues.push({ level: 'W', text: `${w.people[p].name}: ca cố định thiếu ${lack} công so với mục tiêu`, cells: [], code: w.people[p].code, fix: null, hint: 'Xếp thêm ca vào một ngày nghỉ. Không xếp thì cuối tháng thiếu công.' });
+    }
     for (const pos of positions) {
       if (!isAuto(pos)) continue;
       const group = groups.get(pos.title);

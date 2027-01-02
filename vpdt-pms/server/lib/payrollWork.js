@@ -9,7 +9,7 @@ const { HttpError } = require('./httpErrors');
 const round = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 1e4) / 1e4;
 const inSpan = (e, day) => !(e.startDate && day < e.startDate) && !(e.spans && !e.spans.some(([a, b]) => day >= a && day <= b));
 // Công chuẩn siêu thị của tháng có inMonth ngày. Cấu Hình Lương khai cho tháng 30 ngày: 26 tức là nghỉ tuần 4 ngày.
-const storeStandard = (inMonth, rateConfig) => Math.max(1, round(inMonth - (30 - (Number(rateConfig?.standardWorkDaysStore) || 26))));
+const storeStandard = (inMonth, rateConfig) => round(inMonth - 30 + Math.min(30, Math.max(20, Number(rateConfig?.standardWorkDaysStore) || 26)));
 // Công chuẩn của một phần tháng (days) với khối và phòng ban cho trước.
 function standardOf(e, days, hoConfig, rateConfig) {
   if (e.workModel !== 'OFFICE_HOURS') return storeStandard(days.length, rateConfig);

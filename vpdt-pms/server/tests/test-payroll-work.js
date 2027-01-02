@@ -11,7 +11,7 @@ const confirm = async (p, who = 'luong') => w.api(who, 'POST', `/periods/${p.id}
   await w.start();
   await test('Công chuẩn: văn phòng theo ngày làm việc thật kể cả ngày lễ và thứ 7 của nhóm; siêu thị là số ngày của tháng trừ 4', () => {
     const days = (m, n) => Array.from({ length: n }, (_, i) => `2027-${m}-${String(i + 1).padStart(2, '0')}`), rate = { standardWorkDaysStore: 26 }, ho = { workModel: 'OFFICE_HOURS', dept: 'A' }, st = { workModel: 'SHIFT_BASED', dept: 'S' };
-    assert.deepStrictEqual([pw.standardOf(ho, days('01', 31), {}, rate), pw.standardOf(ho, days('02', 28), {}, rate), pw.standardOf(st, days('01', 31), {}, rate), pw.standardOf(st, days('02', 28), {}, rate)], [21, 20, 27, 24]); assert.deepStrictEqual([31, 30, 29, 28].map(n => pw.storeStandard(n, rate)), [27, 26, 25, 24]); assert.deepStrictEqual([pw.storeStandard(31, { standardWorkDaysStore: 25 }), pw.storeStandard(30, null)], [26, 26]);
+    assert.deepStrictEqual([pw.standardOf(ho, days('01', 31), {}, rate), pw.standardOf(ho, days('02', 28), {}, rate), pw.standardOf(st, days('01', 31), {}, rate), pw.standardOf(st, days('02', 28), {}, rate)], [21, 20, 27, 24]); assert.deepStrictEqual([31, 30, 29, 28].map(n => pw.storeStandard(n, rate)), [27, 26, 25, 24]); assert.deepStrictEqual([pw.storeStandard(31, { standardWorkDaysStore: 25 }), pw.storeStandard(30, null)], [26, 26]); assert.deepStrictEqual([40, 1, 'x'].map(v => pw.storeStandard(31, { standardWorkDaysStore: v })), [31, 21, 27], 'số khai lạ không cho ra công chuẩn không thể đạt');
     assert.strictEqual(pw.standardOf(ho, days('01', 31), { saturdayGroups: [{ id: 1, depts: ['A'], credit: 0.5, from: '2026-01-01', startTime: '08:00', endTime: '12:00' }] }, rate), 23.5);
   });
   const p = w.newPeriod(12);

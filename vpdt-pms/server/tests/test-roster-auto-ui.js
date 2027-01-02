@@ -23,7 +23,7 @@ const RealDate = Date, NOW = new RealDate(2026, 11, 28, 10, 0).getTime(), offset
   await run('Quản lý siêu thị thấy nút Tự Động Phân Ca; tiêu chí có đủ vị trí, gợi ý sẵn số người', async () => {
     await month(); await page.click('#btnHacAutoRoster'); await page.waitForSelector('#hacAutoRunBtn');
     const t = await text('#hacAutoBox'); for (const x of ['Bán hàng', 'Thu ngân', 'Nhân viên kho', 'Cửa hàng trưởng', 'Cần 248 lượt ca']) assert(t.includes(x), x);
-    assertEqual(await page.inputValue('#hacAutoTarget'), '26'); assert(!(await page.isVisible('#hacRosterGrid')), 'ẩn bảng lịch');
+    assertEqual(await page.inputValue('#hacAutoTarget'), '27'); assert(!(await page.isVisible('#hacRosterGrid')), 'ẩn bảng lịch');
     await page.selectOption('#hacAutoMode_3', 'FIXED'); await page.waitForSelector('#hacAutoShift_3'); await shot('#hacAutoBox', '1-tieu-chi');
   });
   await run('Đổi số người cần thì báo đủ, thiếu ngay', async () => {

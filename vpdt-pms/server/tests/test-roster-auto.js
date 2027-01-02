@@ -15,9 +15,15 @@ const rowOf = (m, name) => m.world.grid[m.world.byCode.get(code(name))].slice(m.
 const roster = (c, day) => col.shiftRoster.find(r => r.employeeCode === c && r.workDate === day && r.status !== 'CANCELLED');
 (async () => {
   port = await w.startRoster();
-  await test('Công mục tiêu theo cùng công chuẩn với bảng lương: tháng 31 ngày là 27, xếp được đủ', async () => {
-    reset(); const d = (await call(QL, '/auto?from=2027-01-01&to=2027-01-31')).body; assert.strictEqual(d.standardDays, 27); const t = C.defaultTarget(d.days, d.standardDays); assert.strictEqual(t, 27); const m = make(d, { rules: C.cleanRules({ target: t }) }); assert.strictEqual(rowOf(m, 'Nguyễn Văn An').filter(Boolean).length, 27);
-    assert.strictEqual((await call(QL, '/auto?from=2027-02-01&to=2027-02-28')).body.standardDays, 24);
+  await test('Công mục tiêu theo cùng công chuẩn với bảng lương: mọi tháng 28 đến 31 ngày đều đủ công, không ai làm quá 6 ngày liền', async () => {
+    const want = { 28: 24, 29: 25, 30: 26, 31: 27 };
+    for (const mo of ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-07', '2027-08', '2027-10', '2027-12', '2028-02']) {
+      reset(); const n = new RealDate(Number(mo.slice(0, 4)), Number(mo.slice(5)), 0).getDate(), d = (await call(QL, `/auto?from=${mo}-01&to=${mo}-${n}`)).body, t = C.defaultTarget(d.days, d.standardDays); assert.deepStrictEqual([d.standardDays, t], [want[n], want[n]], mo);
+      const m = make(d, { rules: C.cleanRules({ target: t }) }); assert.deepStrictEqual(m.issues.filter(x => x.level === 'E').map(x => x.text), [], mo); assert(m.world.people.every((e, p) => C.workedIn(m.world, p) === t), mo); assert(!m.issues.some(x => /thiếu \d+ công/.test(x.text)), mo);
+    }
+  });
+  await test('Ca cố định nghỉ Chủ Nhật: tháng có 5 Chủ Nhật thì báo thiếu 1 công, không chặn', async () => {
+    reset(); const R = await call(QL, `/auto${Q}`), d = R.body, fix = { 'Cửa hàng trưởng': { mode: 'FIXED', shift: 1, off: [0] } }, who = 'Trịnh Văn Uy'; const a = make(d, { over: fix, rules: C.cleanRules({ target: 27 }) }).issues.filter(x => x.text.includes(who)); assert.deepStrictEqual(a.map(x => [x.level, x.text]), [['W', `${who}: ca cố định thiếu 1 công so với mục tiêu`]]); assert(!make(d, { over: fix, rules: C.cleanRules({ target: 26 }) }).issues.some(x => x.text.includes(who)));
   });
   await test('Ca áp dụng: siêu thị có ca riêng thì chỉ dùng ca riêng, ca chung tự loại trừ; ca riêng ngừng dùng thì quay về ca chung', () => {
     const T = [{ id: 1, shiftCode: 'S' }, { id: 2, shiftCode: 'C' }, { id: 3, shiftCode: 'R', stores: [A] }], ids = (s, l = T) => C.templatesForStore(l, s).map(t => t.id);

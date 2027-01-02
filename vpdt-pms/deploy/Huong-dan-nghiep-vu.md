@@ -15842,7 +15842,9 @@ Công chuẩn siêu thị = số ngày của tháng − 4 ngày nghỉ tuần: t
 
 - Ví dụ tháng 31 ngày: làm 26 công và nghỉ không lương 1 ngày là 26/27, trừ 1 công. Làm đủ 27 công thì nhận đủ lương tháng.
 - Ô **Ngày công chuẩn Siêu Thị** ở Cấu Hình Lương là số của tháng 30 ngày. Khai 26 tức là nghỉ tuần 4 ngày, khai 25 tức là nghỉ 5 ngày.
-- **Tự Động Phân Ca** lấy cùng số này làm công mục tiêu, nên xếp đủ lịch là đủ công. Lịch đã xếp trước theo 26 công cho tháng 31 ngày cần xếp thêm 1 ca cho mỗi người, nếu không mỗi người thiếu 1 công.
+- **Tự Động Phân Ca** lấy cùng số này làm công mục tiêu, nên xếp đủ lịch là đủ công. Lịch đã xếp trước theo 26 công cho tháng 31 ngày cần xếp thêm 1 ca cho mỗi người, nếu không mỗi người thiếu 1 công. Cách chắc nhất là chạy lại Tự Động Phân Ca cho các ngày còn lại.
+- Bộ xếp ca dời được cả chuỗi ngày nghỉ nên 27 ca vẫn không ai làm quá 6 ngày liền. Ca cố định nghỉ một thứ trong tuần mà thiếu công (tháng có 5 Chủ Nhật) thì màn Kiểm Tra báo. Nên xếp từng tháng một để đúng công của từng tháng.
+- Ô Ngày công chuẩn Siêu Thị nhận số từ 20 đến 30.
 - Kỳ lương tạo trước v34.02 giữ cách tính cũ. Kỳ tạo ở v34.02 đã xác nhận công mà chưa duyệt thì phải xác nhận lại.
 
 **Triển khai:** chép code, `pm2 reload`. Không đổi CSDL, không thêm cấu hình.
@@ -16685,7 +16687,7 @@ Trước bản này, sửa lương trên hợp đồng sau khi đã Tính Lươn
 - Chỉ Nhân Sự (quyền Quản Lý Chấm Công) và quản trị viên tạo, sửa được mẫu ca. Quyền Lập Lịch Phân Ca của siêu thị chỉ dùng để phân lịch.
 
 **Tự động phân ca (Công & Phép → Lịch Trực/Ca → ✨ Tự Động Phân Ca)**: quản lý siêu thị làm cho siêu thị mình, Nhân Sự chọn siêu thị.
-1. **Tiêu chí**: số người cần mỗi ca theo từng vị trí (chức danh ở Cơ Cấu Tổ Chức), ngày thường và cuối tuần, lễ khai riêng; hệ thống gợi ý sẵn và nhớ cho lần sau. Công mục tiêu mặc định theo công chuẩn siêu thị ở Cấu Hình Lương (26). Các tiêu chí khác: chia đều công, số ngày làm liền tối đa (6), giờ nghỉ tối thiểu giữa hai ca (12), chia đều ca và cuối tuần, giữ ca ổn định. Luôn không trùng ca và không xếp vào ngày nghỉ đã duyệt.
+1. **Tiêu chí**: số người cần mỗi ca theo từng vị trí (chức danh ở Cơ Cấu Tổ Chức), ngày thường và cuối tuần, lễ khai riêng; hệ thống gợi ý sẵn và nhớ cho lần sau. Công mục tiêu mặc định theo công chuẩn siêu thị của tháng (xem v34.03). Các tiêu chí khác: chia đều công, số ngày làm liền tối đa (6), giờ nghỉ tối thiểu giữa hai ca (12), chia đều ca và cuối tuần, giữ ca ổn định. Luôn không trùng ca và không xếp vào ngày nghỉ đã duyệt.
    - Mỗi vị trí chọn **Xếp tự động**, **Phân ca riêng** (một ca cố định và các thứ nghỉ trong tuần, hợp với giám đốc siêu thị, cửa hàng trưởng) hoặc **Tự phân tay**.
    - Giữ ca đã phân và chỉ xếp ngày còn trống, hoặc xếp lại từ đầu. Ngày đã qua, kỳ lương đã chốt, ca đã duyệt đổi và ca ở siêu thị khác luôn giữ nguyên.
 2. **Bản nháp**: nhân viên chưa thấy. Bấm vào ô để đổi ca. **Lưu Nháp** để làm tiếp sau; mỗi siêu thị một bản nháp.

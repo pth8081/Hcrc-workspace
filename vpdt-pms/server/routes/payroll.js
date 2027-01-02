@@ -121,6 +121,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
     for (const [k, label] of Object.entries(POSITIVE_ONLY_KEYS)) {
       if (!(next[k] > 0)) return res.status(400).json({ error: `"${label}" phải lớn hơn 0 (giá trị này được dùng làm mẫu số khi tính lương ngày/giờ)` });
     }
+    if ((next.standardWorkDaysStore < 20 || next.standardWorkDaysStore > 30) && next.standardWorkDaysStore !== Number(saved.standardWorkDaysStore)) return res.status(400).json({ error: 'Ngày công chuẩn Siêu Thị là số công của tháng 30 ngày, phải từ 20 đến 30' });
     if (next.probationNoInsuranceFrom && !/^20\d\d-(0[1-9]|1[0-2])$/.test(next.probationNoInsuranceFrom)) return res.status(400).json({ error: 'Vui lòng chọn tháng lương bắt đầu không trích bảo hiểm người thử việc' });
     if (next.insuranceOffDays > 31) return res.status(400).json({ error: 'Số ngày nghỉ để không trích bảo hiểm phải từ 0 đến 31 (0 = luôn trích)' });
     const PERCENT_KEYS = { bhxhPercent: 'BHXH', bhytPercent: 'BHYT', bhtnPercent: 'BHTN' };
