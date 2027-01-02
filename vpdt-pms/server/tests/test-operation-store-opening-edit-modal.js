@@ -37,7 +37,7 @@ async function main() {
       vsoId = await page.evaluate(async () => {
         const res = await callCreateAction('operationStoreOpenings', {
           storeName: 'N02 Beriver', address: '390 Nguyễn Văn Cừ', area: 500,
-          approvedBudget: '5000000000', expectedOpenDate: '2027-01-01', personInCharge: '', note: ''
+          approvedBudget: '5000000000', expectedOpenDate: '2099-01-01', personInCharge: '', note: ''
         });
         return res.item.id;
       });

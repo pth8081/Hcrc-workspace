@@ -12,9 +12,9 @@ function seedReportData() {
   // below. Amounts are chosen to be easy to eyeball in assertions once combined.
   return {
     contracts: [
-      { id: 1, code: 'HD-001', dept: 'Phòng Kế Toán', approvalStatus: 'APPROVED', amount: 100000000, endDate: '2027-01-01', createdAt: '2026-03-01T09:00:00', customData: { shipmentTrackingCode: 'ABC123' } }, // active
+      { id: 1, code: 'HD-001', dept: 'Phòng Kế Toán', approvalStatus: 'APPROVED', amount: 100000000, endDate: '2099-01-01', createdAt: '2026-03-01T09:00:00', customData: { shipmentTrackingCode: 'ABC123' } }, // active
       { id: 2, code: 'HD-002', dept: 'Phòng Kế Toán', approvalStatus: 'APPROVED', amount: 50000000, endDate: '2025-01-01', createdAt: '2026-03-02T09:00:00' }, // expired
-      { id: 3, code: 'HD-003', dept: 'Phòng CNTT', approvalStatus: 'PENDING', amount: 30000000, endDate: '2027-01-01', createdAt: '2026-03-03T09:00:00' } // not counted (not APPROVED)
+      { id: 3, code: 'HD-003', dept: 'Phòng CNTT', approvalStatus: 'PENDING', amount: 30000000, endDate: '2099-01-01', createdAt: '2026-03-03T09:00:00' } // not counted (not APPROVED)
     ],
     officeReqs: [
       { id: 1, code: 'VP-001', dept: 'Phòng Kế Toán', status: 'APPROVED', subType: 'MUA_BAN', amount: 20000000, createdAt: '2026-03-01T09:00:00' },

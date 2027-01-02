@@ -51,7 +51,7 @@ function shareOf(config, code, title) {
 function monthlyInfo(details, score, share, config, outside = false) {
   const of = (c) => details.filter(d => d.componentCode === c).reduce((s, d) => s + d.amount, 0), base = of('BASIC_SALARY'), pay = Math.max(0, base - of('UNPAID_LEAVE_DEDUCT')), kpiSalary = round(pay * share / 100), partial = details.some(d => d.componentCode === 'BASIC_SALARY' && /giữa kỳ/.test(d.note || '')), row = { base, pay, share, kpiSalary, ...(partial ? { partial } : {}), score: null, grade: null, cut: 0, amount: 0 };
   if (outside && (!score || score.status === 'DRAFT')) return { ...row, off: true, missing: 'Không áp dụng KPI tháng này' };
-  if (!score) return { ...row, missing: 'Chưa có phiếu KPI' }; if (score.status !== 'DONE') return { ...row, missing: 'Phiếu KPI chưa hoàn tất' };
+  if (!score) return { ...row, missing: 'Chưa có phiếu KPI' }; if (score.status === 'SIGN') return { ...row, missing: 'KPI chờ bản ký, chưa kết thúc' }; if (score.status !== 'DONE') return { ...row, missing: 'Phiếu KPI chưa hoàn tất' };
   const done = { ...row, score: score.score, grade: score.grade }, cut = config.monthly.cuts[score.grade];
   if (!score.grade) return { ...done, missing: 'Phiếu KPI chưa có xếp loại' }; if (cut === undefined) return { ...done, missing: `Loại ${score.grade} chưa khai mức trừ` };
   return { ...done, cut, amount: round(kpiSalary * cut / 100) };
