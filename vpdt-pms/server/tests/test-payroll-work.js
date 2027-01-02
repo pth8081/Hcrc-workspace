@@ -54,5 +54,25 @@ const confirm = async (p, who = 'luong') => w.api(who, 'POST', `/periods/${p.id}
     const q = w.newPeriod(1, 2027); assert(/chưa kết thúc/.test((await work(q)).notReady)); assert.strictEqual((await confirm(q)).status, 409); await edit(q, { codes: [C.an], mode: 'SET', credit: 5, reason: 'thử' }); assert.strictEqual(of(await work(q), 'an').credit, 5); await edit(q, { codes: [C.an], mode: 'CLEAR' }); assert(!of(await work(q), 'an').edit);
     const old = w.period(11); assert.strictEqual((await work(old)).status, 409); const c = await w.api('luong', 'POST', `/periods/${old.id}/calculate`); assert.strictEqual(c.status, 200); assert.deepStrictEqual([w.slip('an', old).standardDays, w.slip('an', old).work], [22, undefined]);
   });
+  const sum = (e, rows, o = {}) => pw.summarize({ code: 'X', name: 'X', dept: 'A', workModel: 'OFFICE_HOURS', startDate: '2020-01-01', ...e }, rows.map(r => ({ flags: [], off: {}, status: 'OK', result: '', statusText: '', ...r })), { days: Array.from({ length: 31 }, (_, i) => D(i + 1)), hoConfig: {}, rateConfig: { standardWorkDaysStore: 26 }, publicHolidays: [], ...o });
+  await test('Chuyển khối sau khi hết tháng: công chuẩn theo khối lúc làm; lẫn hai khối trong tháng thì phải nhập công', async () => {
+    const week = Array.from({ length: 31 }, (_, i) => i + 1).filter(d => ![0, 6].includes(new RealDate(`${D(d)}T00:00:00`).getDay())), day = (d, recModel) => ({ workDate: D(d), credit: 1, in: '08:00', recModel });
+    const a = sum({ workModel: 'SHIFT_BASED', dept: 'S' }, week.map(d => day(d, 'OFFICE_HOURS'))); assert.deepStrictEqual([a.std, a.credit, a.short, a.stuck, a.block], [23, 23, 0, false, 'HO']);
+    const b = sum({ workModel: 'SHIFT_BASED', dept: 'S' }, week.map(d => day(d, d < 16 ? 'OFFICE_HOURS' : 'SHIFT_BASED'))); assert.deepStrictEqual([b.moved, b.stuck], [true, true]); assert.strictEqual(sum({ workModel: 'SHIFT_BASED', dept: 'S' }, week.map(d => day(d, d < 16 ? 'OFFICE_HOURS' : 'SHIFT_BASED')), { edit: { full: true, reason: 'x' } }).stuck, false);
+    const u = w.users.find(x => x.username === 'an'), old = [u.dept, u.posType]; u.dept = 'Siêu thị Sài Đồng'; u.posType = 'STORE'; const first = w.records.payrollPeriods; w.records.payrollPeriods = []; const q = w.newPeriod(12); const r = of(await work(q), 'an'); [u.dept, u.posType] = old; w.records.payrollPeriods = first; assert.deepStrictEqual([r.std, r.short], [23, 0]);
+  });
+  await test('Vào làm giữa tháng mà còn thiếu công trong thời gian làm việc thì vẫn cảnh báo; đơn chờ duyệt ngày chưa xếp ca vẫn chặn', async () => {
+    const store = { workModel: 'SHIFT_BASED', dept: 'S' }; assert.strictEqual(sum({ ...store, startDate: D(2) }, [{ workDate: D(24), credit: 1, blank: true, status: 'NONE' }]).unclear, 24); assert.strictEqual(sum({ startDate: D(16) }, Array.from({ length: 31 }, (_, i) => i + 1).filter(d => d >= 16 && ![0, 6].includes(new RealDate(`${D(d)}T00:00:00`).getDay())).map(d => ({ workDate: D(d), credit: 1, in: '08:00' }))).unclear, 0);
+    assert.strictEqual(sum({ ...store, spans: [['2020-01-01', D(30)]] }, [{ workDate: D(5), credit: 12, in: '08:00' }]).unclear, 13); assert.strictEqual(sum({ onLeave: { from: D(1), to: '' } }, []).unclear, 0); const x = sum(store, [{ workDate: D(25), blank: true, status: 'NONE', waiting: true }]); assert.deepStrictEqual([x.pending, x.stuck], [[D(25)], true]);
+  });
+  await test('Tạo kỳ lương: bỏ mọi trường lạ trình duyệt gửi kèm; tháng 13 không dùng Tổng Công', () => {
+    const v = require('../lib/createValidation'), cfg = v.CREATE_MODULE_CONFIGS.payrollPeriods;
+    { const make = (o) => { const p = { periodMonth: 3, periodYear: 2027, workEdits: { X: { full: true } }, workConfirm: { sign: 'x' }, calcRates: {}, payByWork: 'x', ...o }; cfg.extraValidate(p, [], w.users.find(u => u.username === 'luong')); return p; }; const p = make({}); assert.deepStrictEqual([p.workEdits, p.workConfirm, p.calcRates, p.payByWork, p.status], [undefined, undefined, undefined, true, 'DRAFT']); assert.strictEqual(make({ periodMonth: 13 }).payByWork, undefined); }
+  });
+  await test('Phụ cấp không chia theo ngày vẫn nhắc kế toán; nhập đúng công chuẩn thì coi là đủ công', async () => {
+    const al = require('../lib/payrollAllowance'), cfg = al.resolveConfig({ enabled: true, from: '2026-12' }), line = (f) => al.linesOf({ [f]: 1000000 }, { ...cfg, items: Object.fromEntries(Object.entries(cfg.items).map(([k, x]) => [k, { ...x, on: true }])) }, { offDays: 10, standardDays: 20, partial: true, byWork: true })[0];
+    assert(/CHƯA chia/.test(line('responsibilityAllowance').note)); assert(!/CHƯA chia/.test(line('hazardAllowance').note)); assert.strictEqual(line('hazardAllowance').amount, 500000);
+    const q = w.newPeriod(2, 2026); await edit(q, { codes: [C.an], mode: 'SET', credit: of(await work(q), 'an').std, reason: 'đủ' }); assert.strictEqual(w.record(q).workEdits[C.an].full, true);
+  });
   console.log(`==== ${passed} passed${failed ? `, ${failed} FAILED` : ''} ====`); w.server.close(); process.exit(failed ? 1 : 0);
 })();

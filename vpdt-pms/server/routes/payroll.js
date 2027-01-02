@@ -195,7 +195,7 @@ require('./payrollAllowance').mount(router, { requireManage, requireViewAll, bui
 // record.id = Date.now() + idSeq: khoá đã đủ chặn 2 lượt TÍNH chạy chồng nhau nên không còn rủi ro trùng
 // id giữa 2 lượt gọi lệch nhau vài mili-giây (mỗi lượt luôn thấy Date.now() mới nhất của chính nó, không
 // còn interleave với lượt khác) — giữ nguyên công thức cũ.
-async function calculatePeriod(req, periodId) {
+async function calculatePeriod(req, periodId, ready = null) {
     const { updated, allowanceDoubled, lowInsured, skipped, computedCount, kpiOn, kpiMissing, longLeave } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
       const periods = await getAllForCollection('payrollPeriods');
       const period = periods.find(p => p.id === periodId);
@@ -224,10 +224,12 @@ async function calculatePeriod(req, periodId) {
       // (LEAVE_UNPAID/LEAVE_PAID... nếu có) đúng như mọi nhân viên ACTIVE khác; nếu hồ sơ chưa liên kết
       // tài khoản (hiếm, vì ON_LEAVE luôn từng là ACTIVE có tài khoản trước đó) sẽ tự rơi vào skippedList
       // với lý do rõ ràng ("Không xác định được mô hình chấm công") — không còn im lặng biến mất.
-      const confirmed = period.payByWork ? await workRoutes.confirmedWork(req, period, appData, rateConfig, profilesOf(appData, period)) : null; if (confirmed) appData.payWork = confirmed.map; // v34.02: công Nhân Sự đã xác nhận
+      const confirmed = period.payByWork ? ready || await workRoutes.confirmedWork(req, period, appData, rateConfig, profilesOf(appData, period)) : null; if (confirmed) appData.payWork = confirmed.map; // v34.02: công Nhân Sự đã xác nhận
       const skippedList = [];
       const computedList = [];
+      let turn = 0;
       for (const profile of profilesOf(appData, period)) {
+        if (++turn % 50 === 0) await new Promise(f => setImmediate(f)); // nhường yêu cầu khác
         const result = payroll.computeEmployeePayslip(profile.employeeCode, period, appData, rateConfig);
         if (result.skipped) { skippedList.push({ employeeCode: profile.employeeCode, reason: result.reason }); continue; }
         if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: dependentsIn(profile, monthOf(period)) }); if (result.kpi.missing && !result.kpi.off) kpiMissing++; }

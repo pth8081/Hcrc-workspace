@@ -23,7 +23,7 @@ async function workRows(req, period, appData, rateConfig, profiles) {
   const ctx = { days: attendance.listDatesInRange(start, end), hoConfig: board.hoConfig, rateConfig, publicHolidays: appData.publicHolidays || [] }, edits = period.workEdits || {};
   const rows = staff.map(e => pw.summarize(e, byCode.get(e.code) || [], { ...ctx, edit: edits[e.code] || null })).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   const light = { ...appData, attendanceRecords: [], overtimeRequests: [], leaveRequests: [], payWork: new Map(rows.map(r => [r.code, pw.forSlip(r)])) };
-  for (const r of rows) { const x = payroll.computeEmployeePayslip(r.code, period, light, rateConfig); if (x.skipped) { r.skip = x.reason; r.stuck = false; } }
+  for (const [i, r] of rows.entries()) { if (i % 50 === 49) await new Promise(f => setImmediate(f)); const x = payroll.computeEmployeePayslip(r.code, period, light, rateConfig); if (x.skipped) { r.skip = x.reason; r.stuck = false; } }
   return rows;
 }
 const payable = (rows) => rows.filter(r => !r.skip);
@@ -76,7 +76,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     const stamp = { reason: edit.reason, by: req.freshUser.username, byName: req.freshUser.name, at: payroll.nowVN() };
     await withLockedRecordForCollection('payrollPeriods', Number(req.params.id), (p) => {
       if (p.status !== 'DRAFT') throw new HttpError(409, 'Chỉ sửa công được khi kỳ lương còn Nháp');
-      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' ? { full: true } : { credit: edit.credit }), ...stamp }; }
+      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' || edit.credit === byCode.get(code).std ? { full: true } : { credit: edit.credit }), ...stamp }; }
       payroll.pushHistory(p, 'WORK_EDITED', req.freshUser.username, req.freshUser.name, `${{ FULL: 'Tính đủ công', SET: `Nhập ${num(edit.credit)} công`, CLEAR: 'Bỏ số công nhập tay, lấy lại theo bảng công' }[edit.mode]} cho ${edit.codes.length} người: ${describe(edit.codes)}${edit.reason ? `. Lý do: ${edit.reason}` : ''}`);
       return { ...p, workEdits: all };
     });
@@ -94,7 +94,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
       return { ...p, workConfirm: { sign, people: list.length, short, unclear, by: req.freshUser.username, byName: req.freshUser.name, at: p.updatedAt } };
     });
     log(req, 'WORK_CONFIRM', period.periodName, `Xác nhận công ${period.periodName}: ${list.length} người, ${short} người thiếu công`);
-    res.json(await calculate(req, period.id));
+    res.json(await calculate(req, period.id, { map: mapOf(rows), sign })); // dùng luôn số vừa xác nhận
   }));
   router.get('/periods/:id/sheet', requireViewAll, wrap(async (req, res) => {
     const period = await find(req.params.id), all = await sheetRows(req, period);

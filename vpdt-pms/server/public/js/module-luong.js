@@ -366,6 +366,7 @@ async function hrpFinalize(id) {
   let warn = '';
   try { const { changes: list, rates } = await hrpContractChanges(id); if (list.length || rates.length) warn = `${rates.length ? `⚠️ Cấu Hình Lương đã đổi sau khi Tính Lương: ${hrpRateChangeText(rates)}\n` : ''}${list.length ? `⚠️ Số của ${list.length} người đã khác lúc Tính Lương:\n${list.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n')}${list.length > 10 ? `\n- và ${list.length - 10} người khác` : ''}\n` : ''}Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.\n\n`; }
   catch (err) { warn = `⚠️ Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${err.message}\n\n`; }
+  if ((DB.payrollPeriods || []).find(p => p.id === Number(id))?.payByWork) try { if ((await hrpApiCall('GET', `/api/payroll/periods/${id}/work`)).changed) warn += '⚠️ Công đã thay đổi sau lần xác nhận, lương đang giữ theo số cũ. Muốn trả theo số mới: Chốt, Mở Lại, rồi Rà Soát Công và xác nhận lại.\n\n'; } catch (err) { warn += `⚠️ Chưa kiểm được công có đổi sau khi xác nhận hay không: ${err.message}\n\n`; }
   if (!confirm(`${warn}Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.`)) return;
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/finalize`)).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }

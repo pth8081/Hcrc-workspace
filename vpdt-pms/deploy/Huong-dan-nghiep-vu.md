@@ -15845,7 +15845,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 2. Công sai thì sửa ở Công & Phép rồi Tải Lại. Người không chấm công thì **✏️ Nhập Công** (đủ công hoặc số công cụ thể), chọn nhiều người một lần được, bắt buộc ghi lý do. Số này chỉ dùng cho kỳ lương, không sửa bảng công. Không tự nhập công của mình nếu không có quyền Tự Sửa Công Của Mình.
 3. Tick đã kiểm tra, bấm **✅ Xác Nhận Công & Tính Lương**. Hệ thống tính lương từng người rồi mở Bảng Lương. Sau đó gửi duyệt, duyệt, chốt, công bố như trước.
 
-**Chặn xác nhận** khi còn ngày vắng chưa xử lý, giải trình hoặc đơn nghỉ chờ duyệt, ngày chưa có dữ liệu chấm công, hoặc chưa tới ngày cuối tháng. Người chưa có hợp đồng thì không tính lương và không chặn. Thiếu công chưa rõ lý do (ví dụ siêu thị chưa xếp ca) chỉ cảnh báo.
+**Chặn xác nhận** khi còn ngày vắng chưa xử lý, giải trình hoặc đơn nghỉ chờ duyệt, ngày chưa có dữ liệu chấm công, hoặc chưa tới ngày cuối tháng. Người chưa có hợp đồng thì không tính lương và không chặn. Thiếu công chưa rõ lý do (ví dụ siêu thị chưa xếp ca) chỉ cảnh báo, kể cả người mới vào làm giữa tháng.
+
+**Nhân viên chuyển khối**: tháng cũ tính theo nơi làm lúc đó, dù nay đã chuyển. Chuyển giữa tháng giữa hai nơi có công chuẩn khác nhau thì hệ thống chặn, Nhân Sự nhập công cho người đó.
 
 **Công đổi sau khi xác nhận** thì không gửi duyệt, không duyệt được; màn Rà Soát Công báo và phải xác nhận lại. Ghi lịch sử người xác nhận, người nhập công.
 
@@ -15854,6 +15856,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Công chuẩn siêu thị = số ở Cấu Hình Lương (26), nhưng không quá số ngày của tháng trừ 4. Tháng 2 có 28 ngày là 24.
 - Vào làm, nghỉ việc giữa tháng tự trả theo công, kế toán không phải chỉnh tay. Vắng chưa được Nhân Sự xử lý thì chưa tính lương được.
 - Lương một giờ làm thêm = lương tháng ÷ công chuẩn của tháng ÷ giờ chuẩn, nên thay đổi nhẹ theo tháng.
+- Phụ cấp không khai "trừ theo ngày" vẫn trả đủ cho người làm chưa đủ tháng, phiếu có ghi nhắc kế toán rà lại.
 - Công thiếu từ 14 (Cấu Hình Lương) thì không trích bảo hiểm tháng đó, tính cả người mới vào làm cuối tháng.
 
 **📊 Bảng Lương**: có họ tên, chức danh, công, lương tháng, lương theo công, phụ cấp, làm thêm, thưởng, trừ KPI, bảo hiểm, thuế, khấu trừ khác, thực lĩnh, ghi chú; xuất Excel có dòng tổng. Xem một người: từ công ra lương. Dùng được cho cả kỳ cũ.

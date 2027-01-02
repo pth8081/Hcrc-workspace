@@ -31,12 +31,13 @@ function cleanConfig(input) {
 const applies = (config, period) => config.enabled && Number(period.periodMonth) <= 12 && monthOf(period) >= config.from;
 
 // Các dòng phụ cấp của một phiếu lương. offDays: ngày nghỉ không lương và hưởng BHXH ; partial: vào làm hoặc nghỉ việc giữa kỳ, hệ thống chưa chia theo ngày làm.
-function linesOf(contract, config, { offDays, standardDays, partial }) {
+// byWork: kỳ tính theo Tổng Công, khoản trừ theo ngày đã chia đúng số công nên không cần nhắc nữa.
+function linesOf(contract, config, { offDays, standardDays, partial, byWork = false }) {
   if (standardDays > 0 && offDays >= standardDays) return []; // nghỉ không lương hoặc hưởng BHXH cả tháng: lương trừ hết thì phụ cấp cũng không trả
   const part = standardDays > 0 ? Math.min(1, Math.max(0, offDays / standardDays)) : 0;
   return ALLOWANCE_FIELDS.filter(f => config.items[f].on && money(contract[f]) > 0).map(f => {
     const full = money(contract[f]), cut = config.items[f].byDays ? full * part : 0, amount = Math.round(full - cut), taxFree = Math.min(amount, config.items[f].taxFree);
-    return { componentCode: CODES[f], amount, ...(taxFree ? { taxFree } : {}), note: `Theo hợp đồng ${vnd(full)}${cut ? `, trừ ${offDays.toLocaleString('vi-VN')}/${standardDays.toLocaleString('vi-VN')} ngày nghỉ` : ''}${taxFree ? `, miễn thuế ${vnd(taxFree)}` : ''}${partial ? '. Làm chưa đủ kỳ, CHƯA chia theo ngày, kế toán cần rà soát' : ''}` };
+    return { componentCode: CODES[f], amount, ...(taxFree ? { taxFree } : {}), note: `Theo hợp đồng ${vnd(full)}${cut ? `, trừ ${offDays.toLocaleString('vi-VN')}/${standardDays.toLocaleString('vi-VN')} ngày nghỉ` : ''}${taxFree ? `, miễn thuế ${vnd(taxFree)}` : ''}${partial && !(byWork && config.items[f].byDays) ? '. Làm chưa đủ kỳ, CHƯA chia theo ngày, kế toán cần rà soát' : ''}` };
   }).filter(x => x.amount > 0);
 }
 // Lương đóng BHXH của hợp đồng, chưa áp trần. baseSalary: lương cơ bản của kỳ, đã áp tỷ lệ thử việc.

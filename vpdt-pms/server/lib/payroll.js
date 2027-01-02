@@ -456,7 +456,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   }
 
   const allowanceConfig = allowance.resolveConfig(appData[allowance.CONFIG_KEY]), allowanceOn = allowance.applies(allowanceConfig, period);
-  if (allowanceOn) for (const line of allowance.linesOf(contract, allowanceConfig, { offDays: offRaw, standardDays, partial: !work && !!(offboardingLastWorkingDate || hireDateInPeriod) })) details.push({ ...line, isManualAdjustment: false, createdAt: nowVN() });
+  if (allowanceOn) for (const line of allowance.linesOf(contract, allowanceConfig, { offDays: offRaw, standardDays, partial: !!(offboardingLastWorkingDate || hireDateInPeriod), byWork: !!work })) details.push({ ...line, isManualAdjustment: false, createdAt: nowVN() });
 
   const grossSoFar = sumDetails(details, 'INCOME');
   const insured = allowanceOn ? allowance.insuredSalary(contract, baseSalary, allowanceConfig) : { amount: baseSalary, note: '' };
