@@ -17,4 +17,6 @@ function send(res, signed) {
   const m = NAME.exec(signed?.fileUrl || ''); if (!m) throw new HttpError(404, 'Chưa có bản đã ký'); res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(signed.fileName || m[1])}`); res.sendFile(path.join(DIR, m[1]), (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'Không còn file này trên máy chủ' }); });
 }
-module.exports = { receive, send };
+// Danh sách gửi kèm file trong form: chuỗi JSON của một mảng.
+function jsonOf(v) { if (v === undefined || v === '') return []; let x; try { x = JSON.parse(String(v)); } catch (err) { x = null; } if (!Array.isArray(x)) throw new HttpError(400, 'Dữ liệu trừ, cộng không hợp lệ'); return x; }
+module.exports = { receive, send, jsonOf };

@@ -6,7 +6,8 @@ module.exports = function stubSummaryStore() {
   const exports = {
     query: async (month) => { if (!t.ready) throw new HttpError(503, 'chưa có bảng'); return clone(t.rows.filter(x => x.month === month)); },
     statuses: async (month) => (t.ready ? t.rows.filter(x => x.month === month).map(x => ({ block: x.block, dept: x.dept, status: x.status })) : null),
-    holding: async (month, code) => clone(t.rows.find(x => x.month === month && ['OPEN', 'DONE'].includes(x.status) && x.rows.some(r => r.code === code)) || null),
+    holding: async (month, code) => clone(t.rows.find(x => x.month === month && ['OPEN', 'SIGN', 'DONE'].includes(x.status) && x.rows.some(r => r.code === code)) || null),
+    held: async ({ from, to = from }) => real.heldIn(clone(t.rows.filter(x => x.month >= from && x.month <= to))),
     get: async (id) => clone(t.rows.find(x => x.id === id) || null),
     insert: (x) => lock(async () => { if (t.rows.some(r => r.month === x.month && r.block === x.block && r.dept === x.dept)) throw new HttpError(409, 'trùng'); x.id = ++t.id; t.rows.push(clone(x)); return x; }),
     update: (id, fn) => lock(async () => { const i = t.rows.findIndex(x => x.id === id); if (i < 0) throw new HttpError(404, 'không có'); const next = await fn(clone(t.rows[i])); if (next) t.rows[i] = clone({ ...next, id }); else t.rows.splice(i, 1); return next; }),

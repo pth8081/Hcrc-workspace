@@ -12,7 +12,8 @@ const pk = require('../lib/payrollKpi');
 
 const yearRange = (p) => ({ from: `${p.periodYear}-01`, to: `${p.periodYear}-12` });
 const kpiGrades = (appData) => { const kpi = require('../lib/kpiReview'), config = kpi.resolveConfig(appData.kpiReviewConfig); return { list: config.grades, of: (score) => kpi.gradeOf(score, config) }; };
-const queryScores = (range) => require('../lib/kpiReviewStore').queryScores(range);
+// Phiếu riêng xong nhưng bảng tổng hợp của đơn vị còn chờ bản ký thì KPI chưa kết thúc, chưa dùng tính lương (v33.99).
+async function queryScores(range) { const [scores, held] = await Promise.all([require('../lib/kpiReviewStore').queryScores(range), require('../lib/kpiSummaryStore').held(range)]); return scores.map(s => (s.status === 'DONE' && held.has(`${s.month}|${s.employeeCode}`) ? { ...s, status: 'SIGN' } : s)); }
 const titlesOf = (users) => new Map((users || []).map(u => [u.username, u]));
 
 // Hàm tra KPI của kỳ lương tháng: infoOf(mã, tài khoản, các dòng lương). Đọc phiếu KPI một lần cho cả công ty.
