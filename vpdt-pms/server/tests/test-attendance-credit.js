@@ -30,7 +30,7 @@ test('Ngày lễ: văn phòng ngày thường 1 công, trùng cuối tuần 0; �
   const x = run(HO, [rec(2, '08:00', '17:00')], { holidays: [2, 3, 7, 17, 24], leaves: [L('UNPAID', 15, 19, { pay: 'NONE' }), L('ANNUAL', 23, 25, { daysCount: 2 })] });
   assert.deepStrictEqual([2, 3, 7, 17, 24].map(d => x.on(d).credit), [1, 1, 0, 0, 1]);
   const y = run(HO, [], { holidays: [3, 24], today: D(10) }); assert.deepStrictEqual([y.on(3).credit, y.on(24).credit, y.total], [1, undefined, 1]);
-  assert.deepStrictEqual([run({ ...HO, startDate: D(10) }, [], { holidays: [3, 24] }).total, run({ ...HO, active: false, onLeave: true }, [], { holidays: [3] }).total, run({ ...HO, active: false, spans: [['2020-01-01', D(10)]] }, [], { holidays: [3, 24] }).total], [1, 0, 1], 'trước ngày vào, đang nghỉ dài ngày, sau ngày nghỉ việc');
+  assert.deepStrictEqual([run({ ...HO, startDate: D(10) }, [], { holidays: [3, 24] }).total, run({ ...HO, active: false, onLeave: {} }, [], { holidays: [3] }).total, run({ ...HO, active: false, spans: [['2020-01-01', D(10)]] }, [], { holidays: [3, 24] }).total], [1, 0, 1], 'trước ngày vào, đang nghỉ dài ngày, sau ngày nghỉ việc');
 });
 test('Siêu thị: lễ không có ca 1 công, đi làm ngày lễ 1 công, bỏ ca ngày lễ 0; có chấm mà chưa xếp ca vẫn 1 công', () => {
   const x = run(ST, [rec(3, '06:00', '14:00'), rec(8, '06:00', '14:00'), rec(7, '06:00', '14:00')], { holidays: [2, 3, 4], roster: [[3, 1], [4, 1], [7, 1]] });
@@ -43,7 +43,11 @@ test('Thứ 7 nửa công; văn phòng đi làm ngày nghỉ không tính; công
   assert.strictEqual(run(HO, [rec(20, '08:00', '12:00', { dayCredit: 0.5 })]).on(20).credit, 0.5, 'đã ghi số công thì giữ, dù nhóm làm thứ 7 đã bỏ');
 });
 test('Các trường hợp rà soát: đang nghỉ dài ngày vẫn giữ công lễ tháng cũ; chuyển khối; nửa ngày phép nửa ngày vắng; công tác kèm nghỉ không lương; lễ sau ca đêm; nghỉ việc chưa rõ ngày', () => {
-  const late = { ...HO, active: false, onLeave: true }; assert.strictEqual(run(late, [rec(1, '08:00', '17:00'), rec(3, '08:00', '17:00')], { holidays: [2, 24] }).total, 3, 'lễ ngày 2 giữa hai ngày làm có công, lễ ngày 24 khi đã nghỉ thì không');
+  const late = { ...HO, active: false, onLeave: {} }; assert.strictEqual(run(late, [rec(1, '08:00', '17:00'), rec(3, '08:00', '17:00')], { holidays: [2, 24] }).total, 3, 'lễ ngày 2 giữa hai ngày làm có công, lễ ngày 24 khi đã nghỉ thì không');
+  const from = { ...HO, active: false, onLeave: { from: D(2), to: D(20) } }; assert.deepStrictEqual([1, 5, 24].map(d => run(from, [], { holidays: [1, 5, 24] }).on(d).credit), [1, 0, 1], 'hồ sơ có ghi ngày nghỉ thì theo đúng ngày: lễ trước và sau đợt nghỉ có công');
+  const back = run(ST, [1, 2, 3, 4, 5, 6].map(d => rec(d, '08:00', '17:00', { workModel: 'OFFICE_HOURS' }))); assert.deepStrictEqual([back.total, back.on(1).hours, back.on(6).credit], [5, 8, 0], 'văn phòng chuyển sang siêu thị: ngày cũ giữ nguyên công và giờ');
+  assert.strictEqual(run(HO, [rec(1, '06:00', '14:00', { workModel: 'SHIFT_BASED' })], { roster: [[1, 1]] }).on(1).hours, 7.5);
+  assert.strictEqual(run({ ...HO, active: false }, [], { leaves: [H('ANNUAL', 3, '08:00', '12:00', 0.5, { unit: 'HALF', half: 'AM' })] }).on(3).credit, 0.5, 'chưa có dữ liệu chấm công, nửa ngày phép vẫn có công');
   const moved = run(HO, [rec(6, '06:00', '14:00', { workModel: 'SHIFT_BASED' }), rec(7, '06:00', '14:00', { workModel: 'SHIFT_BASED' })]); assert.strictEqual(moved.total, 2, 'cuối tuần làm ở siêu thị trước khi chuyển về văn phòng');
   const half = run(HO, [rec(4, null, null, { recordType: 'ABSENT' }), rec(5, null, null, { recordType: 'BUSINESS_TRIP' })], { leaves: [H('ANNUAL', 3, '08:00', '12:00', 0.5, { unit: 'HALF', half: 'AM' }), H('UNPAID', 4, '08:00', '10:00', 0.25, { pay: 'NONE' }), H('UNPAID', 5, '08:00', '10:00', 0.25, { pay: 'NONE' })] });
   assert.deepStrictEqual([3, 4, 5].map(d => half.on(d).credit), [0.5, 0, 0.75]); assert(half.on(3).flags.includes('ABSENT'));
