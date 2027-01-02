@@ -15840,7 +15840,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 - Phiếu KPI cá nhân chuyển sang **Chờ ký giấy** thì nhật ký sự kiện của người đó trong kỳ bị khoá: không ghi thêm, không sửa, không xoá, kể cả khi nhập từ Excel. Nhờ vậy điểm trên bản in và trên hệ thống luôn khớp. Áp dụng cho quản lý, Nhân Sự và siêu thị phụ trách.
 - Cần sửa nhật ký thì bấm **Yêu Cầu Bổ Sung** để trả lại phiếu; nhân viên gửi lại, rồi in phiếu mới. Hoặc Nhân Sự trừ, cộng ngay lúc nhập bản ký, có ghi lý do.
-- Mã khen thưởng đã ghi từ trước mà còn chờ duyệt thì vẫn duyệt hoặc từ chối được. Phiếu hiện nhắc "duyệt xong rồi hãy in". Lỡ in trước khi duyệt thì hộp nhập bản ký cảnh báo điểm đã thay đổi.
+- Nhân viên rút lại phiếu, hoặc phiếu bị trả lại, thì nhật ký mở khoá. Gửi lại thì phải in và ký bản mới: chân trang bản in ghi "Gửi lần mấy, lúc nào", hộp nhập bản ký nhắc chỉ nhận bản giấy của lần gửi mới nhất.
+- Mã khen thưởng đã ghi từ trước mà còn chờ duyệt thì vẫn duyệt, từ chối hoặc xoá được. Phiếu hiện nhắc "duyệt xong rồi hãy in". Lỡ in trước khi duyệt thì hộp nhập bản ký cảnh báo điểm đã thay đổi.
 - Xác nhận xong thì nhật ký vẫn khoá như phiếu đã đánh giá. Bảng Tổng Hợp không đổi, vì phiếu trong bảng đã khoá điểm từ trước.
 - **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không sửa `.env`. Phiếu đang chờ ký lúc cập nhật cũng bị khoá nhật ký ngay.
 
