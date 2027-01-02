@@ -101,7 +101,7 @@ function plan(rows, ctx) {
         out.next = journal.cleanEvent({ date: r.date, code: r.event, percent: r.percent, note: r.note }, ctx.today, ctx.groupsOf(person), ctx.codesOf?.(person));
         if (!old) { const k = key(person.code, out.next); if (takeSame(k, out.next.note)) return { ...out, action: 'SAME' }; }
       }
-      if (ctx.locked(person.code)) throw new HttpError(409, 'Quản lý đã chấm phiếu KPI tháng này, nhật ký đã khoá');
+      const shut = ctx.locked(person.code); if (shut) throw new HttpError(409, typeof shut === 'string' ? shut : 'Quản lý đã chấm phiếu KPI tháng này, nhật ký đã khoá');
       return { ...out, action: r.remove ? 'DELETE' : old ? 'EDIT' : 'ADD' };
     } catch (err) { if (!(err instanceof HttpError)) throw err; return { ...out, action: 'ERROR', error: err.message }; }
   });

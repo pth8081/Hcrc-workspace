@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v34.00 — KPI: khoá nhật ký sự kiện khi phiếu đang chờ ký giấy
+
+- Phiếu KPI cá nhân chuyển sang **Chờ ký giấy** thì nhật ký sự kiện của người đó trong kỳ bị khoá: không ghi thêm, không sửa, không xoá, kể cả khi nhập từ Excel. Nhờ vậy điểm trên bản in và trên hệ thống luôn khớp. Áp dụng cho quản lý, Nhân Sự và siêu thị phụ trách.
+- Cần sửa nhật ký thì bấm **Yêu Cầu Bổ Sung** để trả lại phiếu; nhân viên gửi lại, rồi in phiếu mới. Hoặc Nhân Sự trừ, cộng ngay lúc nhập bản ký, có ghi lý do.
+- Mã khen thưởng đã ghi từ trước mà còn chờ duyệt thì vẫn duyệt hoặc từ chối được. Phiếu hiện nhắc "duyệt xong rồi hãy in". Lỡ in trước khi duyệt thì hộp nhập bản ký cảnh báo điểm đã thay đổi.
+- Xác nhận xong thì nhật ký vẫn khoá như phiếu đã đánh giá. Bảng Tổng Hợp không đổi, vì phiếu trong bảng đã khoá điểm từ trước.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không sửa `.env`. Phiếu đang chờ ký lúc cập nhật cũng bị khoá nhật ký ngay.
+
 ## v33.99 — KPI ký trên giấy: phải có bản scan, Nhân Sự xác nhận mới kết thúc
 
 Áp dụng khi có cấp chọn **ký bên ngoài (trên giấy)**. Duyệt hoàn toàn trên hệ thống thì các bước giữ nguyên như trước.
