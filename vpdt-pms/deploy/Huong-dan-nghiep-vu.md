@@ -15848,6 +15848,8 @@ Các bước giữ như luồng thường, chỉ khác Tổng giám đốc ký t
 3. Nhân Sự vào **🧾 Nhân Sự Đánh Giá & Xác Nhận → 🖊️ Chờ Ký Giấy**, bấm **🖊️ Nhập Bản Ký & Xác Nhận**: chọn ngày ký, tải bản scan lên (bắt buộc, PDF, JPG hoặc PNG, tối đa 15 MB), giữ nguyên điểm hoặc trừ, cộng theo người ký, có lý do. Trừ, cộng vào từng tiêu chuẩn hoặc thẳng vào tổng điểm.
 4. Bấm **✅ Nhân Sự Xác Nhận Hoàn Tất**: KPI kết thúc, có xếp loại, nhân viên nhận thông báo.
 
+Có sự kiện được ghi vào nhật ký sau khi phiếu chuyển sang chờ ký thì hộp nhập bản ký liệt kê các sự kiện đó, để Nhân Sự đối chiếu với điểm trên bản giấy. Bản in có ghi giờ in.
+
 Phiếu ký giấy không xác nhận hàng loạt được vì mỗi phiếu cần bản scan riêng. Kỳ KPI phải còn mở; còn mã khen thưởng chờ duyệt thì phải duyệt xong trước, như xác nhận thường.
 
 **2. Bảng Tổng Hợp có bước cuối ký giấy**
